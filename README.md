@@ -2,105 +2,52 @@
 
 [![checks](https://github.com/dimzfresh/canary-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/dimzfresh/canary-gate/actions/workflows/ci.yml)
 
-Compare two windows of HTTP traffic before promoting a canary. Each route gets its own error and latency budget, so fast catalog requests cannot hide a checkout regression. Python 3.10+, standard library only.
+Compare 5xx rates and p95 latency per HTTP route before promoting a release. A faster catalog cannot hide a slower checkout.
 
-## AI streaming checks
+[GitHub Action](action.yml) · [OpenAI SDK checks](checks/openai/) · [Kubernetes rollback drill](lab/) · [CI runs](https://github.com/dimzfresh/canary-gate/actions)
 
-**HTTP 200, missing completion.** Replay three real OpenAI Node SDK regressions offline. The [streaming contract](checks/openai/) checks an installed application dependency, including duplicate tool argument events and errors delivered inside a successful HTTP response.
-
-| Check | Input | Blocks on |
-| --- | --- | --- |
-| [HTTP gate](action.yml) | Two traffic windows | 5xx, p95, insufficient data |
-| [SDK gate](checks/openai/action.yml) | Installed Node project | Missing or duplicate events, swallowed provider errors |
-
-## Kubernetes release drill
-
-[Workflow runs](https://github.com/dimzfresh/canary-gate/actions/workflows/ci.yml) · [Experiment](lab/experiment.py) · [Probe](lab/probe.py)
-
-```mermaid
-flowchart LR
-  B[Blue · live] --> H{Sample size}
-  H -->|HOLD| B
-  H -->|Enough| G{Green probes}
-  G -->|PASS| L[Green · live]
-  G -->|STOP| B
-  L -->|Checkout returns 503| R[Restore blue]
-  R --> V[Verify live responses]
-```
-
-| Phase | Traffic per route | Expected | Live service |
-| --- | ---: | --- | --- |
-| Warmup | 5 | HOLD | Blue |
-| Candidate | 100 | PASS | Blue → Green |
-| Inject checkout outage | 100 | STOP | Green → Blue |
-| Recovery | 100 | PASS | Blue |
-
-Two deployments run behind Kubernetes Services. The probe checks the responding version on every request. A controlled failure affects only `POST /checkout`. The drill switches the live Service selector back to blue and measures recovery through that Service.
+## Try it with Python 3.10+
 
 ```sh
-# Docker, kind, kubectl, Python 3.10+
-bash lab/run.sh
+python3 gate.py examples/stable.jsonl examples/regression.jsonl --min-requests 3
 ```
 
-Each run uses a temporary kubeconfig and a fresh kind cluster. Measurements stay in `evidence/` after cluster teardown. CI publishes the table in its job summary and uploads the JSONL samples and decisions as `rollout-evidence`.
+The demo exits with **1**. Catalog p95 falls from 95 to 78 ms, while checkout rises from 200 to 510 ms and returns a 5xx. Three requests per route are enough for this example only.
 
-The drill uses synthetic traffic and blue/green switching. Only the lab changes Kubernetes resources. The gate works on recorded windows from any deployment strategy.
+## Check a release
 
-## GitHub Actions
+Collect comparable windows. Each JSONL row describes one request using a route template.
 
-After collecting both windows, add the following step on a Linux runner with Python 3.10+. Pin the action to a reviewed commit for deployments.
+```json
+{"route":"GET /orders/:id","status":200,"latency_ms":37.5}
+```
 
 ```yaml
 - id: gate
-  uses: dimzfresh/canary-gate@main
+  uses: dimzfresh/canary-gate@a71b10bbcae91a23c24d35c3daa7654a6ad642dc
   with:
     stable: samples/stable.jsonl
     canary: samples/canary.jsonl
     min-requests: 100
     error-pp: 1
     latency-pct: 20
-    latency-floor-ms: 5
+    latency-floor-ms: 0
 ```
 
-Only `PASS` succeeds. Inspect `steps.gate.outputs.verdict` and `steps.gate.outputs.report` with `if: always()`. Invalid input fails closed. The action has no cluster credentials or deployment commands.
-
-## Run the example
-
-```sh
-python3 gate.py examples/stable.jsonl examples/regression.jsonl --min-requests 3
-```
-
-| Route | Stable p95 | Canary p95 | Decision |
-| --- | ---: | ---: | --- |
-| GET /catalog | 95 ms | 78 ms | PASS |
-| POST /checkout | 200 ms | 510 ms | STOP |
-
-The example returns exit code 1. Its three requests per route are intended for a smoke test. For real runs, supply two comparable time windows and tune thresholds to the service.
-
-## CI contract
-
-Each JSONL line holds a route template, an HTTP status and a duration in milliseconds.
-
-```json
-{"route":"GET /orders/:id","status":200,"latency_ms":37.5}
-```
-
-```sh
-python3 gate.py stable.jsonl canary.jsonl --min-requests 100 --error-pp 1 --latency-pct 20 > report.json
-```
-
-| Exit | Meaning | Deployment step |
+| CLI exit | Verdict | Condition |
 | --- | --- | --- |
-| 0 | PASS | All routes meet the policy |
-| 1 | STOP | Investigate an observed regression |
-| 2 | HOLD or invalid input | Collect more samples or correct the input |
+| 0 | PASS | All routes meet the thresholds |
+| 1 | STOP | Any measured route exceeds a threshold |
+| 2 | HOLD or INVALID | Missing traffic, insufficient samples or invalid input |
 
-Defaults allow an increase of one percentage point in HTTP 5xx rate and a 20% rise in nearest-rank p95. The allowed p95 increase is the larger of the relative allowance and the absolute floor (default 0 ms, lab 50 ms). A missing route or insufficient observations holds promotion. A measured regression on another route takes precedence. Invalid input writes a diagnostic to stderr. The CLI makes no deployment changes.
+The example shows the defaults. Allowed p95 growth is the larger of the relative allowance and the floor in milliseconds. The 5xx allowance uses percentage points. STOP takes precedence over HOLD.
 
-## Container
+Only PASS lets the next step run by default. Read `steps.gate.outputs.verdict` and, for valid input, `steps.gate.outputs.report` from a step with `if: always()`. The action never changes traffic.
+
+## Local checks
 
 ```sh
+python3 -m unittest -v
 docker build -t canary-gate .
 docker run --rm --network none -v "$PWD/examples:/data:ro" canary-gate /data/stable.jsonl /data/stable.jsonl --min-requests 3
-python3 -m unittest -v
 ```
