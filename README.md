@@ -4,6 +4,15 @@
 
 Compare two windows of HTTP traffic before promoting a canary. Each route gets its own error and latency budget, so fast catalog requests cannot hide a checkout regression. Python 3.10+, standard library only.
 
+## AI streaming checks
+
+**HTTP 200, missing completion.** Replay three real OpenAI Node SDK regressions offline. The [streaming contract](checks/openai/) checks an installed application dependency, including duplicate tool argument events and errors delivered inside a successful HTTP response.
+
+| Check | Input | Blocks on |
+| --- | --- | --- |
+| [HTTP gate](action.yml) | Two traffic windows | 5xx, p95, insufficient data |
+| [SDK gate](checks/openai/action.yml) | Installed Node project | Missing or duplicate events, swallowed provider errors |
+
 ## Kubernetes release drill
 
 [Workflow runs](https://github.com/dimzfresh/canary-gate/actions/workflows/ci.yml) · [Experiment](lab/experiment.py) · [Probe](lab/probe.py)

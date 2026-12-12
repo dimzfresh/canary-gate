@@ -54,3 +54,24 @@ jobs:
         with:
           name: rollout-evidence
           path: evidence/
+  sdk-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix checks/openai --ignore-scripts --no-audit --no-fund
+      - run: npm test --prefix checks/openai
+      - name: Install the candidate as a downstream application
+        run: |
+          mkdir -p downstream/node_modules
+          ln -s "$PWD/checks/openai/node_modules/recent" downstream/node_modules/openai
+      - uses: ./checks/openai
+        with:
+          project: downstream
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-stream-contract
+          path: checks/openai/report.json

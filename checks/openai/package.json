@@ -1,0 +1,20 @@
+{
+  "name": "openai-stream-check",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "before": "npm:openai@7.16.0",
+    "errorbefore": "npm:openai@7.5.0",
+    "errorfixed": "npm:openai@7.6.0",
+    "fixed": "npm:openai@7.17.0",
+    "recent": "npm:openai@7.74.0",
+    "toolsbefore": "npm:openai@7.10.0",
+    "toolsfixed": "npm:openai@7.12.1"
+  }
+}

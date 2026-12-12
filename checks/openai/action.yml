@@ -1,0 +1,13 @@
+name: OpenAI streaming contract
+description: Check the installed Node SDK with offline SSE fixtures
+inputs:
+  project:
+    description: Directory of the installed Node application
+    default: '.'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: node "$GITHUB_ACTION_PATH/gate.mjs" "$PROJECT"
