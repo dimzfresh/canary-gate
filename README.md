@@ -4,6 +4,57 @@
 
 Compare two windows of HTTP traffic before promoting a canary. Each route gets its own error and latency budget, so fast catalog requests cannot hide a checkout regression. Python 3.10+, standard library only.
 
+## Kubernetes release drill
+
+[Workflow runs](https://github.com/dimzfresh/canary-gate/actions/workflows/ci.yml) · [Experiment](lab/experiment.py) · [Probe](lab/probe.py)
+
+```mermaid
+flowchart LR
+  B[Blue · live] --> H{Sample size}
+  H -->|HOLD| B
+  H -->|Enough| G{Green probes}
+  G -->|PASS| L[Green · live]
+  G -->|STOP| B
+  L -->|Checkout returns 503| R[Restore blue]
+  R --> V[Verify live responses]
+```
+
+| Phase | Traffic per route | Expected | Live service |
+| --- | ---: | --- | --- |
+| Warmup | 5 | HOLD | Blue |
+| Candidate | 100 | PASS | Blue → Green |
+| Inject checkout outage | 100 | STOP | Green → Blue |
+| Recovery | 100 | PASS | Blue |
+
+Two deployments run behind Kubernetes Services. The probe checks the responding version on every request. A controlled failure affects only `POST /checkout`. The drill switches the live Service selector back to blue and measures recovery through that Service.
+
+```sh
+# Docker, kind, kubectl, Python 3.10+
+bash lab/run.sh
+```
+
+Each run uses a temporary kubeconfig and a fresh kind cluster. Measurements stay in `evidence/` after cluster teardown. CI publishes the table in its job summary and uploads the JSONL samples and decisions as `rollout-evidence`.
+
+The drill uses synthetic traffic and blue/green switching. Only the lab changes Kubernetes resources. The gate works on recorded windows from any deployment strategy.
+
+## GitHub Actions
+
+After collecting both windows, add the following step on a Linux runner with Python 3.10+. Pin the action to a reviewed commit for deployments.
+
+```yaml
+- id: gate
+  uses: dimzfresh/canary-gate@main
+  with:
+    stable: samples/stable.jsonl
+    canary: samples/canary.jsonl
+    min-requests: 100
+    error-pp: 1
+    latency-pct: 20
+    latency-floor-ms: 5
+```
+
+Only `PASS` succeeds. Inspect `steps.gate.outputs.verdict` and `steps.gate.outputs.report` with `if: always()`. Invalid input fails closed. The action has no cluster credentials or deployment commands.
+
 ## Run the example
 
 ```sh
@@ -35,7 +86,7 @@ python3 gate.py stable.jsonl canary.jsonl --min-requests 100 --error-pp 1 --late
 | 1 | STOP | Investigate an observed regression |
 | 2 | HOLD or invalid input | Collect more samples or correct the input |
 
-Defaults allow an increase of one percentage point in HTTP 5xx rate and a 20% rise in nearest-rank p95. A missing route or insufficient observations holds promotion. A measured regression on another route takes precedence. Invalid input writes a diagnostic to stderr. The CLI makes no deployment changes.
+Defaults allow an increase of one percentage point in HTTP 5xx rate and a 20% rise in nearest-rank p95. The allowed p95 increase is the larger of the relative allowance and the absolute floor (default 0 ms, lab 50 ms). A missing route or insufficient observations holds promotion. A measured regression on another route takes precedence. Invalid input writes a diagnostic to stderr. The CLI makes no deployment changes.
 
 ## Container
 

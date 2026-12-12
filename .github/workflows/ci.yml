@@ -11,6 +11,22 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m unittest -v
+      - uses: ./
+        with:
+          stable: examples/stable.jsonl
+          canary: examples/stable.jsonl
+          min-requests: 3
+      - id: rejected
+        uses: ./
+        continue-on-error: true
+        with:
+          stable: examples/stable.jsonl
+          canary: examples/regression.jsonl
+          min-requests: 3
+      - name: Verify the action blocks regressions
+        run: |
+          test "${{ steps.rejected.outcome }}" = failure
+          test "${{ steps.rejected.outputs.verdict }}" = STOP
       - run: docker build -t canary-gate .
       - name: Test release decision in an isolated container
         run: |

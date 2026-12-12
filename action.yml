@@ -1,0 +1,55 @@
+name: Canary Gate
+description: Compare per-route 5xx rate and p95 before promotion
+inputs:
+  stable:
+    description: Stable JSONL file
+    required: true
+  canary:
+    description: Candidate JSONL file
+    required: true
+  min-requests:
+    description: Minimum requests per route per window
+    default: '100'
+  error-pp:
+    description: Maximum increase in 5xx percentage points
+    default: '1'
+  latency-pct:
+    description: Maximum relative p95 increase
+    default: '20'
+  latency-floor-ms:
+    description: Minimum allowed p95 increase in milliseconds
+    default: '0'
+outputs:
+  verdict:
+    description: PASS, STOP, HOLD or INVALID
+    value: ${{ steps.compare.outputs.verdict }}
+  report:
+    description: Absolute path to the JSON report for valid input
+    value: ${{ steps.compare.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - id: compare
+      shell: bash
+      env:
+        STABLE_FILE: ${{ inputs.stable }}
+        CANARY_FILE: ${{ inputs.canary }}
+        MIN_REQUESTS: ${{ inputs.min-requests }}
+        ERROR_PP: ${{ inputs.error-pp }}
+        LATENCY_PCT: ${{ inputs.latency-pct }}
+        LATENCY_FLOOR: ${{ inputs.latency-floor-ms }}
+      run: |
+        report=$(mktemp "$RUNNER_TEMP/decision-XXXXXXXX")
+        code=0
+        python3 -I "$GITHUB_ACTION_PATH/gate.py" \
+          --min-requests="$MIN_REQUESTS" --error-pp="$ERROR_PP" \
+          --latency-pct="$LATENCY_PCT" --latency-floor-ms="$LATENCY_FLOOR" \
+          -- "$STABLE_FILE" "$CANARY_FILE" > "$report" || code=$?
+        verdict=INVALID
+        if [[ -s "$report" ]]; then
+          verdict=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["verdict"])' < "$report")
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+        fi
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+        echo "### Canary Gate · $verdict" >> "$GITHUB_STEP_SUMMARY"
+        [[ "$verdict" == PASS && "$code" == 0 ]]
