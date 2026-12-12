@@ -1,0 +1,6 @@
+{"route":"GET /catalog","status":200,"latency_ms":72}
+{"route":"GET /catalog","status":200,"latency_ms":74}
+{"route":"GET /catalog","status":200,"latency_ms":78}
+{"route":"POST /checkout","status":201,"latency_ms":182}
+{"route":"POST /checkout","status":201,"latency_ms":200}
+{"route":"POST /checkout","status":503,"latency_ms":510}

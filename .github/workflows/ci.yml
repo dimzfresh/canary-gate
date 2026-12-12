@@ -1,0 +1,25 @@
+name: checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest -v
+      - run: docker build -t canary-gate .
+      - name: Test release decision in an isolated container
+        run: |
+          docker run --rm --network none -v "$PWD/examples:/data:ro" canary-gate /data/stable.jsonl /data/stable.jsonl --min-requests 3
+          code=0
+          docker run --rm --network none -v "$PWD/examples:/data:ro" canary-gate /data/stable.jsonl /data/regression.jsonl --min-requests 3 > report.json || code=$?
+          test "$code" = 1
+          python3 -c 'import json; assert json.load(open("report.json"))["verdict"] == "STOP"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regression-report
+          path: report.json
