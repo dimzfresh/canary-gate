@@ -43,3 +43,9 @@ class GateTests(unittest.TestCase):
                                      f"examples/{filename}.jsonl", "--min-requests", "3"], capture_output=True)
             self.assertEqual(result.returncode, code)
             self.assertEqual(json.loads(result.stdout)["verdict"], "STOP" if code else "PASS")
+
+    def test_absolute_floor_for_low_latency_routes(self):
+        stable = {"GET /fast": [(200, 1)]}
+        candidate = {"GET /fast": [(200, 3)]}
+        self.assertEqual(evaluate(stable, candidate, 1, 1, 20, 2)["verdict"], "PASS")
+        self.assertEqual(evaluate(stable, candidate, 1, 1, 20, 1)["verdict"], "STOP")

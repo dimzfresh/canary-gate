@@ -23,3 +23,18 @@ jobs:
         with:
           name: regression-report
           path: report.json
+  release-drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Promote, inject a checkout outage and verify rollback
+        run: bash lab/run.sh
+      - name: Publish traffic measurements
+        if: always()
+        run: python3 lab/summary.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rollout-evidence
+          path: evidence/
